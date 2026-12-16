@@ -13,7 +13,7 @@ from typing import Any
 
 class BaseScraper(ABC):
     """
-    Abstract scraper for a data source (WikiData, league sites, interviews, …).
+    Abstract scraper for a data source (WikiData, league sites, photo Commons, …).
 
     Concrete scrapers implement `scrape` and may use the helpers below for
     rate limiting and JSON persistence.

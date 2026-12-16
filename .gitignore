@@ -25,6 +25,9 @@ htmlcov/
 # Large / generated data (keep folder structure via .gitkeep)
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/photos/
+data/raw/photos/*
+!data/raw/photos/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
 data/embeddings/*

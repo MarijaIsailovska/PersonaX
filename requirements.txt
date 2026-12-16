@@ -12,6 +12,7 @@ SPARQLWrapper>=2.0.0
 beautifulsoup4>=4.12.0
 requests>=2.31.0
 lxml>=5.0.0
+Pillow>=10.0.0
 
 # LLM APIs + orchestration
 langchain>=0.3.0
@@ -19,7 +20,7 @@ langchain-openai>=0.2.0
 langchain-google-genai>=2.0.0
 langchain-groq>=0.2.0
 openai>=1.40.0
-google-genai>=1.0.0
+google-genai>=2.22.0
 groq>=0.11.0
 
 # Embeddings

@@ -2,11 +2,13 @@
 FemAthletePersona entry point.
 
 Pipeline (Month 1–3):
-  1. Scraping   — WikiData seed + league enrichment (bios, photos, interviews)
-  2. Scoring    — three independent LLM agents × prompt variants A–D
+  1. Scraping   — WikiData seed + photo enrichment (bios, portraits)
+  2. Scoring    — three independent LLM agents × prompt variants A–B
   3. Fusion     — majority vote across agents
   4. Analysis   — modality independence tests + gender bias vs AthlePersona
   5. Publish    — GitHub + HuggingFace Datasets (later)
+
+Modality scope: Prompt A (bio only) and Prompt B (bio+photo). See NOTES.md.
 
 For now this is a stub that documents the stages; flesh out incrementally.
 """
@@ -20,17 +22,17 @@ def run_scraping() -> None:
     """Stage 1: collect athlete identities and multimodal content."""
     # TODO: WikidataScraper().scrape(save_path=RAW_DATA_DIR / "wikidata_athletes.json")
     # TODO: per-league enrichment scrapers (start with WNBAScraper)
-    print("[TODO] scraping — WikiData seed + bio/photo/interview enrichment")
+    print("[TODO] scraping — WikiData seed + bio/photo enrichment")
     print(f"       leagues configured: {', '.join(LEAGUE_QIDS)}")
 
 
 def run_scoring() -> None:
-    """Stage 2: score Big Five traits with OpenAI, Gemini, and Llama agents."""
+    """Stage 2: score Big Five traits with OpenAI, Gemini, and Groq agents."""
     # TODO: load processed athletes
     # TODO: for each athlete × variant in PROMPT_VARIANTS:
-    #         OpenAIAgent / GeminiAgent / LlamaAgent .score_athlete(...)
+    #         OpenAIAgent / GeminiAgent / GroqAgent .score_athlete(...)
     # TODO: persist raw per-agent scores under data/processed/
-    print("[TODO] scoring — 3 LLM agents × prompt variants A–D")
+    print("[TODO] scoring — 3 LLM agents × prompt variants A–B")
     print(f"       variants: {', '.join(PROMPT_VARIANTS)}")
 
 

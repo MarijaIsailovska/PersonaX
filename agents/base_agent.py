@@ -1,7 +1,7 @@
 """
 Abstract base class for LLM personality-scoring agents.
 
-Every concrete agent (OpenAI, Gemini, Llama/Groq) must implement `score_athlete`,
+Every concrete agent (OpenAI, Gemini, Groq) must implement `score_athlete`,
 returning integer Big Five scores in {0, 1, 2, 3} for O, C, E, A, N.
 """
 
@@ -45,19 +45,15 @@ class BaseAgent(ABC):
         *,
         biography: str | None = None,
         photo_path: str | None = None,
-        interview_transcript: str | None = None,
-        social_media_text: str | None = None,
     ) -> BigFiveScores:
         """
         Score an athlete's Big Five traits for a given modality prompt variant.
 
         Args:
             athlete: Athlete metadata dict (name, wikidata_id, league, ...).
-            variant: Prompt variant A/B/C/D.
+            variant: Prompt variant A (bio) or B (bio+photo).
             biography: Optional biography text override.
-            photo_path: Optional local path to athlete photo (variants B+).
-            interview_transcript: Optional interview text (variants C+).
-            social_media_text: Optional social media text (variant D).
+            photo_path: Optional local path to athlete photo (variant B).
 
         Returns:
             BigFiveScores with each trait in {0, 1, 2, 3}.

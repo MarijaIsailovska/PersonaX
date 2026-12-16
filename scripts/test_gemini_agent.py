@@ -13,18 +13,22 @@ Success criteria for this test
    expected if the model is using bio content.
 3. Spot-check `raw_response` in the saved JSON: values should relate to the
    WikiData bio fields we sent (name, league, nationality, teams), not look
-   like a generic copy-paste for every athlete. (Prompt A asks for JSON only;
-   richer justifications can be added later.)
+   like a generic copy-paste for every athlete. (Prompt A is the PersonaX
+   Analysis/Score/Justification format; scores come from the Summary line.)
+4. Token usage + estimated cost are recorded per row; failed calls are not
+   counted as spend. A projection for all athletes is printed at the end.
 
 Usage
 -----
-  1. Copy .env.example -> .env and set GOOGLE_API_KEY (Google AI Studio, free tier).
+  1. Copy .env.example -> .env and set GOOGLE_API_KEY (Google AI Studio).
   2. pip install google-genai python-dotenv
-  3. python scripts/test_gemini_agent.py
+  3. python -u scripts/test_gemini_agent.py
+  4. python -u scripts/test_gemini_agent.py --limit 5
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -36,30 +40,35 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from agents.gemini_agent import GeminiAgent, compose_biography
-from config.config import LLM_DELAY_SECONDS, PROCESSED_DATA_DIR, RAW_DATA_DIR
+from agents.gemini_usage import CostTracker
+from config.config import (
+    GEMINI_MIN_REQUEST_INTERVAL_SECONDS,
+    PROCESSED_DATA_DIR,
+    RAW_DATA_DIR,
+)
 
 INPUT_PATH = RAW_DATA_DIR / "wikidata_test_results.json"
 OUTPUT_PATH = PROCESSED_DATA_DIR / "gemini_test_results.json"
 
 # Mix of well-known and lesser-known athletes across leagues.
+# First five match scripts/test_all_agents.py for cross-agent comparison.
 # Names must match WikiData labels in the feasibility JSON.
 SAMPLE_NAMES = [
-    # Well-known
+    # Cross-agent comparison set (--limit 5)
     "Caitlin Clark",       # WNBA
     "Serena Williams",     # WTA
+    "Alex Morgan",         # NWSL
+    "Merle Barth",         # Frauen-Bundesliga (lesser-known)
+    "Sarah Bujold",        # PWHL (lesser-known)
+    # Extra well-known / thinner bios for fuller smoke runs
     "Nelly Korda",         # LPGA
     "Alexia Putellas",     # WSL
-    "Alex Morgan",         # NWSL
     "Hilary Knight",       # PWHL
-    # Lesser-known / thinner bios (expect more 0s possible)
-    "Merle Barth",         # Frauen-Bundesliga
-    "Sarah Bujold",        # PWHL
     "Jamie Redd",          # WNBA (earlier era)
     "Meghan Cox",          # NWSL
 ]
 
-# Free-tier courtesy: default config is 1s; bump if unset / too aggressive.
-DELAY_SECONDS = max(float(LLM_DELAY_SECONDS), 4.0)
+DELAY_SECONDS = float(GEMINI_MIN_REQUEST_INTERVAL_SECONDS)
 
 
 def load_athletes_by_name(path: Path) -> dict[str, dict]:
@@ -73,7 +82,19 @@ def load_athletes_by_name(path: Path) -> dict[str, dict]:
     return by_name
 
 
-def select_sample(by_name: dict[str, dict]) -> list[dict]:
+def count_unique_athletes(path: Path) -> int:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    return len(
+        {
+            a["wikidata_id"]
+            for block in payload.get("leagues", [])
+            for a in block.get("athletes", [])
+            if a.get("wikidata_id")
+        }
+    )
+
+
+def select_sample(by_name: dict[str, dict], *, limit: int | None = None) -> list[dict]:
     selected: list[dict] = []
     missing: list[str] = []
     for name in SAMPLE_NAMES:
@@ -82,11 +103,14 @@ def select_sample(by_name: dict[str, dict]) -> list[dict]:
             missing.append(name)
             continue
         selected.append(athlete)
+        if limit is not None and len(selected) >= limit:
+            break
     if missing:
         print(f"Warning: not found in WikiData dump, skipping: {', '.join(missing)}")
-    if len(selected) < 5:
+    min_needed = 1 if limit is not None else 5
+    if len(selected) < min_needed:
         raise RuntimeError(
-            f"Need at least 5 athletes for the smoke test, found {len(selected)}"
+            f"Need at least {min_needed} athlete(s) for the smoke test, found {len(selected)}"
         )
     return selected
 
@@ -133,7 +157,20 @@ def score_patterns_degenerate(rows: list[dict]) -> bool:
     return len(set(patterns)) == 1
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="GeminiAgent Prompt A smoke test")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Score only the first N athletes from SAMPLE_NAMES (default: all)",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    args = parse_args()
     print("=" * 60)
     print("FemAthletePersona — Gemini agent smoke test (Prompt A)")
     print("=" * 60)
@@ -144,10 +181,12 @@ def main() -> None:
         )
 
     by_name = load_athletes_by_name(INPUT_PATH)
-    sample = select_sample(by_name)
-    print(f"Scoring {len(sample)} athletes with delay={DELAY_SECONDS:.1f}s between calls")
+    total_athletes = count_unique_athletes(INPUT_PATH)
+    sample = select_sample(by_name, limit=args.limit)
+    print(f"Scoring {len(sample)} athletes with delay={DELAY_SECONDS:.2f}s between calls")
 
-    agent = GeminiAgent()
+    agent = GeminiAgent(auto_resolve_model=False, print_available_models=False)
+    tracker = CostTracker(model=agent.model)
     results: list[dict] = []
 
     for i, athlete in enumerate(sample):
@@ -162,6 +201,9 @@ def main() -> None:
         elif all_zero:
             status = "all_zero"
 
+        usage = agent.last_usage
+        cost = tracker.add(usage)
+
         row = {
             "name": athlete["name"],
             "wikidata_id": athlete.get("wikidata_id"),
@@ -172,10 +214,18 @@ def main() -> None:
             "scores": scores,
             "status": status,
             "error": agent.last_error,
+            "usage": usage,
+            "cost_usd": cost,
             "raw_response": agent.last_raw_response,
         }
         results.append(row)
-        print(f"  -> {scores} [{status}]")
+        usage_txt = (
+            f" | tokens in={usage['prompt_tokens']} out={usage['output_tokens']} "
+            f"think={usage['thinking_tokens']}"
+            if usage
+            else " | no usage (not billed)"
+        )
+        print(f"  -> {scores} [{status}]{usage_txt}")
 
         if i < len(sample) - 1:
             time.sleep(DELAY_SECONDS)
@@ -193,10 +243,12 @@ def main() -> None:
     print(f"  identical score pattern across all ok rows: {degenerate}")
     if n_ok == len(results) and not degenerate:
         print("  verdict: PASS (parseable + non-degenerate)")
-    elif n_ok >= 5 and not degenerate:
+    elif n_ok >= min(5, len(results)) and not degenerate:
         print("  verdict: PARTIAL PASS (enough valid rows, some issues)")
     else:
         print("  verdict: INSPECT — check errors / degeneracy / raw_response fields")
+
+    tracker.print_summary(total_athletes)
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -204,6 +256,13 @@ def main() -> None:
         "prompt_variant": "A",
         "n_athletes": len(results),
         "delay_seconds": DELAY_SECONDS,
+        "usage_totals": {
+            "billed_calls": tracker.n_calls,
+            "prompt_tokens": tracker.prompt_tokens,
+            "output_tokens": tracker.output_tokens,
+            "thinking_tokens": tracker.thinking_tokens,
+            "estimated_cost_usd": tracker.cost_usd if tracker.priced else None,
+        },
         "results": results,
     }
     OUTPUT_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")

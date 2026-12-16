@@ -44,7 +44,7 @@ def modality_bias_summary(
     male_by_variant: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """
-    Summarize whether modality (A–D) shifts traits differently by gender.
+    Summarize whether modality (A vs B) shifts traits differently by gender.
 
     TODO: implement once both pipelines produce variant-tagged scores.
     """

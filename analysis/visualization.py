@@ -27,7 +27,7 @@ def plot_modality_consistency(
     output_path: Path | None = None,
 ) -> Any:
     """
-    Plot inter-agent agreement (consistency) across prompt variants A–D.
+    Plot inter-agent agreement (consistency) across prompt variants A–B.
 
     TODO: heatmap or grouped bars for OCEAN × variant.
     """
