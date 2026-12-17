@@ -17,14 +17,20 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import time
 from typing import Any
 
 from google import genai
 
 from agents.base_agent import BaseAgent, BigFiveScores
+from agents.common import (
+    RETRY_BUFFER_SECONDS,
+    ZERO_SCORES,
+    is_rate_limit_error,
+    parse_retry_delay_seconds,
+)
 from agents.gemini_usage import extract_usage
+from agents.response_parser import parse_big_five_json
 from config.config import (
     GEMINI_MODEL,
     GEMINI_MODEL_FALLBACK,
@@ -32,53 +38,9 @@ from config.config import (
     GEMINI_THINKING,
     GOOGLE_API_KEY,
 )
-from prompts.big_five_prompt import PromptVariant, build_prompt
+from prompts.big_five_prompt import PromptVariant, build_prompt, compose_biography
 
 logger = logging.getLogger(__name__)
-
-_ZERO_SCORES: BigFiveScores = {
-    "openness": 0,
-    "conscientiousness": 0,
-    "extraversion": 0,
-    "agreeableness": 0,
-    "neuroticism": 0,
-}
-
-_RETRY_BUFFER_SECONDS = 2.0
-_DEFAULT_RETRY_SECONDS = 30.0
-
-
-def compose_biography(athlete: dict[str, Any], biography: str | None = None) -> str:
-    """
-    Build a text biography from an explicit bio and/or WikiData seed fields.
-
-    Prompt A uses structured seed fields when a free-text bio is absent
-    (name, league, nationality, DOB, teams).
-    """
-    if biography and biography.strip():
-        return biography.strip()
-    if athlete.get("biography") and str(athlete["biography"]).strip():
-        return str(athlete["biography"]).strip()
-
-    lines: list[str] = []
-    if athlete.get("name"):
-        lines.append(f"Name: {athlete['name']}")
-    if athlete.get("league"):
-        lines.append(f"League / tour: {athlete['league']}")
-    if athlete.get("wikidata_id"):
-        lines.append(f"WikiData ID: {athlete['wikidata_id']}")
-    if athlete.get("nationality"):
-        lines.append(f"Nationality: {athlete['nationality']}")
-    if athlete.get("date_of_birth"):
-        dob = str(athlete["date_of_birth"]).split("T")[0]
-        lines.append(f"Date of birth: {dob}")
-    teams = athlete.get("teams") or []
-    if teams:
-        lines.append(f"Team(s): {', '.join(teams)}")
-
-    if not lines:
-        return athlete.get("name") or "No biographical information available."
-    return "\n".join(lines)
 
 
 def _normalize_model_id(name: str) -> str:
@@ -175,205 +137,6 @@ def resolve_gemini_model(
     return GEMINI_MODEL_FALLBACK, models
 
 
-def _is_rate_limit_error(exc: BaseException) -> bool:
-    text = str(exc).upper()
-    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    if code == 429:
-        return True
-    return "RESOURCE_EXHAUSTED" in text or "429" in text
-
-
-def _parse_retry_delay_seconds(exc: BaseException) -> float:
-    """
-    Extract retryDelay from a Gemini 429 error, with a small default fallback.
-
-    Handles forms like:
-      retryDelay': '23s'
-      'retryDelay': '23.5s'
-      Please retry in 23.5s
-    """
-    text = str(exc)
-    patterns = (
-        r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)\s*s",
-        r"Please retry in (\d+(?:\.\d+)?)\s*s",
-        r"retry in (\d+(?:\.\d+)?)\s*s",
-    )
-    for pattern in patterns:
-        match = re.search(pattern, text, flags=re.IGNORECASE)
-        if match:
-            return float(match.group(1))
-    return _DEFAULT_RETRY_SECONDS
-
-
-def _strip_code_fences(text: str) -> str:
-    text = text.strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"\s*```$", "", text)
-    return text.strip()
-
-
-def _coerce_score(value: Any) -> int:
-    """Map a JSON value to an int in {0, 1, 2, 3}; invalid -> 0."""
-    try:
-        if isinstance(value, str):
-            value = value.strip()
-        score = int(float(value))
-    except (TypeError, ValueError):
-        return 0
-    if score not in (0, 1, 2, 3):
-        return 0
-    return score
-
-
-def parse_big_five_json(text: str) -> BigFiveScores:
-    """
-    Parse model output into BigFiveScores.
-
-    Preferred (PersonaX Prompt 1): `Summary: O-C-E-A-N` line, with fallback to
-    per-trait `- Score: N` lines. Also accepts:
-      - legacy flat JSON `{openness: N, ...}`
-      - nested JSON `{Openness: {Score: N, ...}, ..., Summary: "O-C-E-A-N"}`
-        (seen from some Gemini responses)
-    Raises ValueError if no scores can be extracted.
-    """
-    cleaned = _strip_code_fences(text)
-
-    summary = re.search(
-        r"Summary:\s*\[?\s*([0-3])\s*[-–—]\s*([0-3])\s*[-–—]\s*([0-3])"
-        r"\s*[-–—]\s*([0-3])\s*[-–—]\s*([0-3])\s*\]?",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
-    if summary:
-        return BigFiveScores(
-            openness=int(summary.group(1)),
-            conscientiousness=int(summary.group(2)),
-            extraversion=int(summary.group(3)),
-            agreeableness=int(summary.group(4)),
-            neuroticism=int(summary.group(5)),
-        )
-
-    trait_order = (
-        "openness",
-        "conscientiousness",
-        "extraversion",
-        "agreeableness",
-        "neuroticism",
-    )
-    per_trait: dict[str, int] = {}
-    for trait in trait_order:
-        match = re.search(
-            rf"{trait}\s*:.*?-\s*Score:\s*\[?\s*([0-3])\s*\]?",
-            cleaned,
-            flags=re.IGNORECASE | re.DOTALL,
-        )
-        if match:
-            per_trait[trait] = int(match.group(1))
-    if len(per_trait) == 5:
-        return BigFiveScores(
-            openness=per_trait["openness"],
-            conscientiousness=per_trait["conscientiousness"],
-            extraversion=per_trait["extraversion"],
-            agreeableness=per_trait["agreeableness"],
-            neuroticism=per_trait["neuroticism"],
-        )
-
-    data: Any = None
-    try:
-        data = json.loads(cleaned)
-    except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-        if not match:
-            raise ValueError(
-                "no PersonaX Summary line, per-trait scores, or JSON object found"
-            )
-        data = json.loads(match.group(0))
-
-    if not isinstance(data, dict):
-        raise ValueError(f"expected JSON object, got {type(data).__name__}")
-
-    # Nested Gemini-style JSON: {"Openness": {"Score": 2, ...}, "Summary": "2-3-3-2-1"}
-    lowered = {str(k).lower().replace(" ", "_"): v for k, v in data.items()}
-    summary_val = lowered.get("summary")
-    if isinstance(summary_val, str):
-        sm = re.search(
-            r"([0-3])\s*[-–—]\s*([0-3])\s*[-–—]\s*([0-3])"
-            r"\s*[-–—]\s*([0-3])\s*[-–—]\s*([0-3])",
-            summary_val,
-        )
-        if sm:
-            return BigFiveScores(
-                openness=int(sm.group(1)),
-                conscientiousness=int(sm.group(2)),
-                extraversion=int(sm.group(3)),
-                agreeableness=int(sm.group(4)),
-                neuroticism=int(sm.group(5)),
-            )
-
-    aliases = {
-        "openness": ("openness", "o", "open"),
-        "conscientiousness": ("conscientiousness", "c", "conscientious"),
-        "extraversion": ("extraversion", "e", "extravert", "extroversion"),
-        "agreeableness": ("agreeableness", "a", "agreeable"),
-        "neuroticism": ("neuroticism", "n", "neurotic"),
-    }
-
-    nested_scores: dict[str, int] = {}
-    flat_scores: dict[str, int] = {}
-    for trait, keys in aliases.items():
-        raw = None
-        for key in keys:
-            if key in lowered:
-                raw = lowered[key]
-                break
-        if raw is None:
-            continue
-        if isinstance(raw, dict):
-            score_raw = None
-            for sk in ("score", "Score", "value"):
-                if sk in raw:
-                    score_raw = raw[sk]
-                    break
-                if sk.lower() in {str(k).lower(): v for k, v in raw.items()}:
-                    score_raw = {str(k).lower(): v for k, v in raw.items()}[sk.lower()]
-                    break
-            nested_scores[trait] = _coerce_score(score_raw)
-        else:
-            flat_scores[trait] = _coerce_score(raw)
-
-    if len(nested_scores) == 5:
-        return BigFiveScores(
-            openness=nested_scores["openness"],
-            conscientiousness=nested_scores["conscientiousness"],
-            extraversion=nested_scores["extraversion"],
-            agreeableness=nested_scores["agreeableness"],
-            neuroticism=nested_scores["neuroticism"],
-        )
-
-    if len(flat_scores) == 5:
-        return BigFiveScores(
-            openness=flat_scores["openness"],
-            conscientiousness=flat_scores["conscientiousness"],
-            extraversion=flat_scores["extraversion"],
-            agreeableness=flat_scores["agreeableness"],
-            neuroticism=flat_scores["neuroticism"],
-        )
-
-    # Partial flat JSON (legacy): missing traits -> 0
-    scores = {trait: flat_scores.get(trait, 0) for trait in trait_order}
-    if any(v != 0 for v in scores.values()) or flat_scores:
-        return BigFiveScores(
-            openness=scores["openness"],
-            conscientiousness=scores["conscientiousness"],
-            extraversion=scores["extraversion"],
-            agreeableness=scores["agreeableness"],
-            neuroticism=scores["neuroticism"],
-        )
-
-    raise ValueError("JSON object found but no Big Five scores could be extracted")
-
-
 class GeminiAgent(BaseAgent):
     """Scores Big Five traits using a pinned Gemini Flash model."""
 
@@ -450,7 +213,7 @@ class GeminiAgent(BaseAgent):
         photo_path: str | None = None,
     ) -> BigFiveScores:
         """
-        Call Gemini and parse Big Five JSON scores.
+        Call Gemini and parse the Big Five scores from its answer.
 
         On API failure (after one 429 retry), refusal, or unparseable output,
         returns all-zero scores and records details on `last_error` /
@@ -470,7 +233,7 @@ class GeminiAgent(BaseAgent):
         )
         self.last_prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
-        # Variant B photo attachment is not wired yet for this smoke test.
+        # Prompt B not implemented yet (image vs embedding: see NOTES.md).
         _ = photo_path
 
         try:
@@ -482,7 +245,7 @@ class GeminiAgent(BaseAgent):
                 athlete.get("name", "?"),
                 exc,
             )
-            return dict(_ZERO_SCORES)
+            return dict(ZERO_SCORES)
 
         self.last_usage = extract_usage(response)
         text = self._extract_response_text(response)
@@ -494,7 +257,7 @@ class GeminiAgent(BaseAgent):
                 "Empty/blocked Gemini response for %s",
                 athlete.get("name", "?"),
             )
-            return dict(_ZERO_SCORES)
+            return dict(ZERO_SCORES)
 
         try:
             scores = parse_big_five_json(text)
@@ -507,7 +270,7 @@ class GeminiAgent(BaseAgent):
                 exc,
                 (text or "")[:300],
             )
-            return dict(_ZERO_SCORES)
+            return dict(ZERO_SCORES)
 
     def _generate_with_retry(self, prompt: str) -> Any:
         """Call generate_content; on 429 wait retryDelay (+ buffer) and retry once."""
@@ -523,10 +286,10 @@ class GeminiAgent(BaseAgent):
                 config=config,
             )
         except Exception as exc:  # noqa: BLE001
-            if not _is_rate_limit_error(exc):
+            if not is_rate_limit_error(exc):
                 raise
 
-            delay = _parse_retry_delay_seconds(exc) + _RETRY_BUFFER_SECONDS
+            delay = parse_retry_delay_seconds(exc) + RETRY_BUFFER_SECONDS
             print(
                 f"  rate limited (429); waiting {delay:.1f}s then retrying once..."
             )

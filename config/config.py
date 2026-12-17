@@ -41,6 +41,8 @@ GROQ_API_KEY: str | None = os.getenv("GROQ_API_KEY")
 # ---------------------------------------------------------------------------
 # LLM model identifiers
 # ---------------------------------------------------------------------------
+# Retired from the API on 2026-02-17: choose a replacement before any OpenAI
+# run (see NOTES.md, "Prompt B cost estimate and OpenAI model status").
 OPENAI_MODEL = "chatgpt-4o-latest"
 # Pinned to an exact model id for reproducibility. Do not use the
 # `gemini-flash-latest` alias: it silently moved 3.6-flash -> 3.8-flash in 2026.

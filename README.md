@@ -36,7 +36,8 @@ pricing, pilot results) are recorded with dates in [NOTES.md](NOTES.md).
 ## Layout
 
 ```
-agents/      LLM agents (base class, Gemini, OpenAI, Groq) + Gemini cost tracking
+agents/      LLM agents (base class, Gemini, OpenAI, Groq), shared helpers
+             (common.py), answer parser (response_parser.py), Gemini cost tracking
 prompts/     PersonaX Prompt 1 (Appendix A4), variants A and B
 scraping/    WikiData seed scraper, photo scraper (P18 -> Commons)
 fusion/      majority-vote aggregation

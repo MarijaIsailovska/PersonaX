@@ -30,7 +30,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from agents.base_agent import BigFiveScores
-from agents.gemini_agent import GeminiAgent, compose_biography
+from agents.gemini_agent import GeminiAgent
+from prompts.big_five_prompt import compose_biography
 from agents.groq_agent import GroqAgent
 from agents.openai_agent import OpenAIAgent
 from config.config import (

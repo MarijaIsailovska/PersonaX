@@ -21,7 +21,7 @@ from config.config import LEAGUE_QIDS, PROMPT_VARIANTS, RAW_DATA_DIR
 def run_scraping() -> None:
     """Stage 1: collect athlete identities and multimodal content."""
     # TODO: WikidataScraper().scrape(save_path=RAW_DATA_DIR / "wikidata_athletes.json")
-    # TODO: per-league enrichment scrapers (start with WNBAScraper)
+    # TODO: photo enrichment (scraping/photo_scraper.py)
     print("[TODO] scraping — WikiData seed + bio/photo enrichment")
     print(f"       leagues configured: {', '.join(LEAGUE_QIDS)}")
 

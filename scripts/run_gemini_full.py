@@ -53,7 +53,8 @@ try:
 except Exception:  # noqa: BLE001 — Windows without tzdata fallback
     _PT = timezone.utc
 
-from agents.gemini_agent import GeminiAgent, compose_biography
+from agents.gemini_agent import GeminiAgent
+from prompts.big_five_prompt import compose_biography
 from agents.gemini_usage import CostTracker
 from config.config import (
     GEMINI_MAX_COST_USD,

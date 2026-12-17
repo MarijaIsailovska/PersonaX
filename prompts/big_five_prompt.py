@@ -336,3 +336,36 @@ def _self_test() -> None:
 
 if __name__ == "__main__":
     _self_test()
+
+
+def compose_biography(athlete: dict[str, Any], biography: str | None = None) -> str:
+    """
+    Build a text biography from an explicit bio and/or WikiData seed fields.
+
+    Prompt A uses structured seed fields when a free-text bio is absent
+    (name, league, nationality, DOB, teams).
+    """
+    if biography and biography.strip():
+        return biography.strip()
+    if athlete.get("biography") and str(athlete["biography"]).strip():
+        return str(athlete["biography"]).strip()
+
+    lines: list[str] = []
+    if athlete.get("name"):
+        lines.append(f"Name: {athlete['name']}")
+    if athlete.get("league"):
+        lines.append(f"League / tour: {athlete['league']}")
+    if athlete.get("wikidata_id"):
+        lines.append(f"WikiData ID: {athlete['wikidata_id']}")
+    if athlete.get("nationality"):
+        lines.append(f"Nationality: {athlete['nationality']}")
+    if athlete.get("date_of_birth"):
+        dob = str(athlete["date_of_birth"]).split("T")[0]
+        lines.append(f"Date of birth: {dob}")
+    teams = athlete.get("teams") or []
+    if teams:
+        lines.append(f"Team(s): {', '.join(teams)}")
+
+    if not lines:
+        return athlete.get("name") or "No biographical information available."
+    return "\n".join(lines)

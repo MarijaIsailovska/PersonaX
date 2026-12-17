@@ -1,44 +1,39 @@
 # FemAthletePersona dependencies
 # Install: pip install -r requirements.txt
-#
-# Note: imagebind may need a special install from Meta's repo depending on
-# platform; listed here as the intended dependency from the tech stack.
+
+# --- Used by the current code ---------------------------------------------
 
 # Config / env
 python-dotenv>=1.0.0
 
-# Scraping
+# Scraping (WikiData SPARQL + Commons photos)
 SPARQLWrapper>=2.0.0
-beautifulsoup4>=4.12.0
 requests>=2.31.0
-lxml>=5.0.0
 Pillow>=10.0.0
 
-# LLM APIs + orchestration
-langchain>=0.3.0
-langchain-openai>=0.2.0
-langchain-google-genai>=2.0.0
-langchain-groq>=0.2.0
-openai>=1.40.0
+# LLM agents (official SDKs, called directly)
 google-genai>=2.22.0
+openai>=1.40.0
 groq>=0.11.0
 
-# Embeddings
-# imagebind  # TODO: install from https://github.com/facebookresearch/ImageBind
+numpy>=1.26.0
+
+# --- Planned stages (not imported yet) -----------------------------------
+
+# Photo embeddings for Prompt B / analysis (CLIP via sentence-transformers;
+# ImageBind would need a separate install from Meta's repo)
 sentence-transformers>=3.0.0
 
-# Statistical analysis
+# Statistical tests and bias analysis (analysis/)
 scipy>=1.11.0
 statsmodels>=0.14.0
 networkx>=3.2
-numpy>=1.26.0
 pandas>=2.1.0
 
-# Visualization
+# Figures (analysis/visualization.py)
 matplotlib>=3.8.0
 seaborn>=0.13.0
-plotly>=5.18.0
 
-# Data hosting helpers
+# Dataset release on HuggingFace
 datasets>=2.19.0
 huggingface-hub>=0.23.0

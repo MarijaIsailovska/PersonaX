@@ -22,31 +22,27 @@ import hashlib
 import io
 import json
 import logging
-import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from agents.base_agent import BaseAgent, BigFiveScores
-from agents.gemini_agent import compose_biography, parse_big_five_json
+from agents.common import (
+    RETRY_BUFFER_SECONDS,
+    ZERO_SCORES,
+    is_rate_limit_error,
+    looks_like_real_key,
+    parse_retry_delay_seconds,
+)
+from agents.response_parser import parse_big_five_json
 from config.config import GROQ_API_KEY, GROQ_MODEL
-from prompts.big_five_prompt import PromptVariant, build_prompt, build_prompt_package
+from prompts.big_five_prompt import PromptVariant, build_prompt, build_prompt_package, compose_biography
 
 logger = logging.getLogger(__name__)
 
-_ZERO_SCORES: BigFiveScores = {
-    "openness": 0,
-    "conscientiousness": 0,
-    "extraversion": 0,
-    "agreeableness": 0,
-    "neuroticism": 0,
-}
 
-_RETRY_BUFFER_SECONDS = 2.0
-_DEFAULT_RETRY_SECONDS = 30.0
 _MAX_RETRY_SECONDS = 120.0
-_PLACEHOLDER_KEY_MARKERS = ("your_", "xxx", "changeme", "placeholder")
 _PHOTO_MAX_SIDE = 512
 _RATE_HEADERS = (
     "x-ratelimit-limit-requests",
@@ -98,42 +94,6 @@ def _strip_think(text: str) -> str:
     return text
 
 
-def _looks_like_real_key(value: str | None) -> bool:
-    if not value or not value.strip():
-        return False
-    lowered = value.strip().lower()
-    return not any(m in lowered for m in _PLACEHOLDER_KEY_MARKERS)
-
-
-def _is_rate_limit_error(exc: BaseException) -> bool:
-    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    if code == 429:
-        return True
-    text = str(exc).upper()
-    return "429" in text or "RATE LIMIT" in text or "RATE_LIMIT" in text
-
-
-def _parse_retry_delay_seconds(exc: BaseException) -> float:
-    resp = getattr(exc, "response", None)
-    headers = getattr(resp, "headers", None) or getattr(exc, "headers", None) or {}
-    retry_after = None
-    if hasattr(headers, "get"):
-        retry_after = headers.get("retry-after") or headers.get("Retry-After")
-    if retry_after is not None:
-        try:
-            return float(retry_after)
-        except (TypeError, ValueError):
-            pass
-    match = re.search(
-        r"(?:retry in|please retry in)\s+(\d+(?:\.\d+)?)\s*s",
-        str(exc),
-        flags=re.IGNORECASE,
-    )
-    if match:
-        return float(match.group(1))
-    return _DEFAULT_RETRY_SECONDS
-
-
 class GroqAgent(BaseAgent):
     """
     Scores Big Five traits using openai/gpt-oss-120b hosted on Groq.
@@ -160,7 +120,7 @@ class GroqAgent(BaseAgent):
 
     @property
     def has_api_key(self) -> bool:
-        return _looks_like_real_key(self.api_key)
+        return looks_like_real_key(self.api_key)
 
     def _require_client(self) -> Any:
         if not self.has_api_key:
@@ -229,7 +189,7 @@ class GroqAgent(BaseAgent):
                 exc,
             )
             self._log_call(athlete)
-            return dict(_ZERO_SCORES)
+            return dict(ZERO_SCORES)
 
         self.last_usage = extract_groq_usage(response)
         text = ""
@@ -239,7 +199,7 @@ class GroqAgent(BaseAgent):
             text = ""
         self.last_raw_response = text or None
 
-        scores = dict(_ZERO_SCORES)
+        scores = dict(ZERO_SCORES)
         if not text:
             self.last_error = "empty or blocked model response"
             logger.warning(
@@ -297,9 +257,9 @@ class GroqAgent(BaseAgent):
                 self.last_rate_limits = {
                     h: resp.headers[h] for h in _RATE_HEADERS if h in resp.headers
                 }
-            if not _is_rate_limit_error(exc) or is_daily_limit_error(str(exc)):
+            if not is_rate_limit_error(exc) or is_daily_limit_error(str(exc)):
                 raise
-            delay = min(_parse_retry_delay_seconds(exc), _MAX_RETRY_SECONDS) + _RETRY_BUFFER_SECONDS
+            delay = min(parse_retry_delay_seconds(exc), _MAX_RETRY_SECONDS) + RETRY_BUFFER_SECONDS
             print(f"  [groq] rate limited (429); waiting {delay:.1f}s then retrying once...")
             logger.warning("Groq 429 for model=%s; sleeping %.1fs", self.model, delay)
             time.sleep(delay)

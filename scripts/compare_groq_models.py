@@ -37,7 +37,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from agents.gemini_agent import compose_biography
+from prompts.big_five_prompt import compose_biography
 from agents.groq_agent import GroqAgent, is_daily_limit_error
 from config.config import BIG_FIVE_TRAITS, PHOTOS_DIR, PROCESSED_DATA_DIR, RAW_DATA_DIR
 from scraping.photo_scraper import existing_photo_path

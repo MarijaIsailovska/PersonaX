@@ -31,7 +31,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from agents.gemini_agent import GeminiAgent, compose_biography
+from agents.gemini_agent import GeminiAgent
+from prompts.big_five_prompt import compose_biography
 from agents.gemini_usage import CostTracker
 from config.config import (
     BIG_FIVE_TRAITS,
