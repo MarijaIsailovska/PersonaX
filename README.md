@@ -10,7 +10,7 @@ athletes, and adds a gender-bias comparison.
 - **Scoring:** three independent LLM agents (Gemini, OpenAI, Groq) score
   Openness, Conscientiousness, Extraversion, Agreeableness and Neuroticism on
   the AthlePersona 0–3 scale (0 = insufficient information).
-- **Modalities:** Prompt A (biography only) vs Prompt B (biography + photo embedding).
+- **Modalities:** Prompt A (biography only) vs Prompt B (biography + photo; image or embedding, see NOTES.md).
 - **Fusion:** per-trait majority vote across agents.
 - **Analysis:** independence tests A vs B, and female vs male (AthlePersona)
   trait distributions.
@@ -28,7 +28,7 @@ pricing, pilot results) are recorded with dates in [NOTES.md](NOTES.md).
 | Gemini agent, Prompt A | Working (pilot) |
 | Groq agent, Prompt A | Working (pilot) |
 | OpenAI agent | Not run: no key yet; `chatgpt-4o-latest` is retired (see NOTES.md) |
-| Prompt B (photo embedding as text) | Planned, not implemented (see NOTES.md) |
+| Prompt B | Method open: image or embedding (options in NOTES.md) |
 | Full scoring run | Not started (waiting for scope decision) |
 | Fusion in the pipeline | `fusion/aggregation.py` exists, not wired into `main.py` |
 | Statistical tests, bias analysis | Stubs (`NotImplementedError`) |

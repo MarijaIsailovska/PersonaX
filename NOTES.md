@@ -340,14 +340,22 @@ https://developers.openai.com/api/docs/pricing,
 https://developers.openai.com/api/docs/deprecations,
 https://developers.openai.com/api/docs/guides/images-vision.
 
-## Prompt B changed to image embeddings
+## Prompt B options (image vs embedding)
 
-**Date:** 2026-12-17. **Status:** planned, not implemented.
+**Date:** 2026-12-17. **Status:** open; the supervisor picks one option.
 
-Prompt B will send an embedding of the athlete's photo (computed locally, e.g.
-ImageBind 1,024-d or CLIP 512-d) as text in the prompt, instead of the image
-itself. All three agents can then run Prompt B, including the text-only
-`openai/gpt-oss-120b`, so qwen is no longer needed.
+| Option | Third agent for B | Sample A+B, until 2026-12-31 / from 2027-01-01 | Full A+B, until / from |
+|---|---|---|---|
+| 1. Image sent directly | qwen3.8-27b | ~$23 / ~$36 | ~$206 / ~$303 |
+| 2. Embedding (1,024-d) as text | gpt-oss-120b | ~$34 / ~$49 | ~$242 / ~$355 |
+| 3. PCA-reduced embedding (~64-d) as text | gpt-oss-120b | ~$23 / ~$35 (estimate) | ~$177 / ~$271 (estimate) |
+| 4. Embeddings only in the statistical analysis | none (no LLM calls for B) | ~$14 / ~$22 | ~$123 / ~$189 |
+
+All rows: Gemini default thinking + gpt-4o + the Groq agent. Option 3 assumes
+~450 Gemini / ~320 OpenAI tokens for the reduced vector (not measured).
+Option 4 drops the LLM-level A vs B comparison.
+
+### Embedding as text: measurements
 
 Measured token cost of a serialized embedding (random unit vector,
 comma-separated, 3 decimals): Gemini `count_tokens` 7,169 (1,024-d) / 3,585
