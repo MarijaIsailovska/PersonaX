@@ -339,3 +339,32 @@ Sources (checked 2026-12-16): https://aistudio.google.com/docs/pricing,
 https://developers.openai.com/api/docs/pricing,
 https://developers.openai.com/api/docs/deprecations,
 https://developers.openai.com/api/docs/guides/images-vision.
+
+## Prompt B changed to image embeddings
+
+**Date:** 2026-12-17. **Status:** planned, not implemented.
+
+Prompt B will send an embedding of the athlete's photo (computed locally, e.g.
+ImageBind 1,024-d or CLIP 512-d) as text in the prompt, instead of the image
+itself. All three agents can then run Prompt B, including the text-only
+`openai/gpt-oss-120b`, so qwen is no longer needed.
+
+Measured token cost of a serialized embedding (random unit vector,
+comma-separated, 3 decimals): Gemini `count_tokens` 7,169 (1,024-d) / 3,585
+(512-d); OpenAI `o200k_base` 5,120 / 2,560. This is more than the image
+itself (~1,090 Gemini tokens, 765 for gpt-4o at high detail).
+
+A+B cost with 1,024-d embeddings (output assumed equal to Prompt A):
+
+| Model | Sample (1,050) | Full (9,121) |
+|---|---|---|
+| Gemini default thinking, until 2026-12-31 | $15.33 | $112.90 |
+| Gemini default thinking, from 2027-01-01 | $30.67 | $225.80 |
+| Gemini minimal thinking, until 2026-12-31 | $6.59 | $45.43 |
+| gpt-4o | $17.05 | $118.63 |
+| gpt-5.1 (~1,800 output tokens assumed) | ~$35.07 | ~$264.21 |
+| gpt-oss-120b on Groq, paid (aggregator price) | ~$1.47 | ~$10.54 |
+| gpt-oss-120b on Groq, free tier | ~34 days | ~229 days |
+
+Three agents together (Gemini default + gpt-4o + gpt-oss paid): ~$34 sample /
+~$242 full before 2027-01-01; ~$49 / ~$355 after.
